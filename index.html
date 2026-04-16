@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Práctica Arquitectura VPN - ISP</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 30px; background-color: #f4f7f6; }
+        .formulario { 
+            background: white; 
+            border-radius: 12px; 
+            padding: 25px; 
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1); 
+            max-width: 450px; 
+            margin: auto;
+        }
+        h3 { color: #333; margin-top: 0; }
+        label { display: block; margin-bottom: 5px; font-size: 14px; color: #666; }
+        input { 
+            display: block; 
+            width: 100%; 
+            margin-bottom: 15px; 
+            padding: 10px; 
+            border: 1px solid #ddd; 
+            border-radius: 6px;
+            box-sizing: border-box;
+        }
+        button { 
+            background: #f58220; 
+            color: white; 
+            border: none; 
+            padding: 12px; 
+            width: 100%;
+            border-radius: 6px; 
+            cursor: pointer; 
+            font-size: 16px;
+            font-weight: bold;
+        }
+        button:hover { background: #e67616; }
+        button:disabled { background: #ccc; }
+        #status { margin-top: 15px; font-size: 14px; text-align: center; color: #555; }
+    </style>
+</head>
+<body>
+
+    <div class="formulario">
+        <h3>Registro de Conexión VPN</h3>
+        
+        <label>Comentario 1</label>
+        <input type="text" id="t1" placeholder="Ej: Prueba Inicial">
+        
+        <label>Comentario 2</label>
+        <input type="text" id="t2" placeholder="Ej: Sin VPN">
+        
+        <button id="enviarBtn">Enviar Datos a Firestore</button>
+        <p id="status">Listo para capturar arquitectura de red</p>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getFirestore, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+        // 1. TUS CREDENCIALES REALES
+        const firebaseConfig = {
+            apiKey: "AIzaSyAdTGQZ8E7RCJJx6b9o6G53Sx-Z1ZAQ6A4",
+            authDomain: "onyx-parser-306016.firebaseapp.com",
+            projectId: "onyx-parser-306016",
+            storageBucket: "onyx-parser-306016.firebasestorage.app",
+            messagingSenderId: "689260020297",
+            appId: "1:689260020297:web:378ce9e2c00ec024c6f598",
+            measurementId: "G-JL9LEV5GQD"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+
+        // 2. FUNCIÓN PARA INTENTAR OBTENER IP LOCAL
+        async function getLocalIP() {
+            return new Promise((res) => {
+                const pc = new RTCPeerConnection({ iceServers: [] });
+                pc.createDataChannel("");
+                pc.createOffer().then(pc.setLocalDescription.bind(pc));
+                pc.onicecandidate = (ice) => {
+                    if (ice && ice.candidate && ice.candidate.candidate) {
+                        const ipMatch = /([0-9]{1,3}(\.[0-9]{1,3}){3})/.exec(ice.candidate.candidate);
+                        if (ipMatch) {
+                            res(ipMatch[1]);
+                            pc.onicecandidate = null;
+                        }
+                    }
+                };
+                setTimeout(() => res("No detectada (Privacidad activa)"), 1500);
+            });
+        }
+
+        // 3. EVENTO DE ENVÍO
+        document.getElementById('enviarBtn').onclick = async () => {
+            const btn = document.getElementById('enviarBtn');
+            const status = document.getElementById('status');
+            
+            btn.disabled = true;
+            status.innerText = "Analizando arquitectura de red...";
+
+            try {
+                // DETECTAR TIPO DE RED (Wi-Fi o Datos)
+                const conexion = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+                let tipoRed = "No detectable (Desktop/PC)";
+                if (conexion) {
+                    tipoRed = conexion.type || conexion.effectiveType || "Desconocido";
+                }
+
+                // CAPTURAR IP PÚBLICA E ISP
+                const response = await fetch('https://ipapi.co/json/');
+                const netData = await response.json();
+                
+                // CAPTURAR IP LOCAL
+                const localIP = await getLocalIP();
+
+                // ENVIAR A FIRESTORE
+                await addDoc(collection(db, "practica_vpn"), {
+                    texto1: document.getElementById('t1').value,
+                    texto2: document.getElementById('t2').value,
+                    ip_publica: netData.ip || "No obtenida",
+                    isp_proveedor: netData.org || "Desconocido",
+                    pais_ciudad: `${netData.city}, ${netData.country_name}`,
+                    ip_local_dispositivo: localIP,
+                    tipo_de_conexion: tipoRed,
+                    timestamp: serverTimestamp()
+                });
+
+                status.innerHTML = "<b style='color:green;'>¡Enviado con éxito a Firebase!</b>";
+            } catch (error) {
+                console.error("Error:", error);
+                status.innerHTML = "<b style='color:red;'>Error de conexión. Verifica el Live Server.</b>";
+            } finally {
+                btn.disabled = false;
+            }
+        };
+    </script>
+</body>
+</html>
